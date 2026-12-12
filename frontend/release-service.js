@@ -42,7 +42,7 @@ function showService() {
     state.textContent = service ? '原指引已经变更，等待重新检查。' : '现场尚未安排继续服务。';
     return;
   }
-  const query = new URLSearchParams({ version: notice.version });
+  const query = new URLSearchParams({ version: notice.version, build: notice.buildId });
   readerLink.href = `./release-notice.html?${query}`;
   const report = service.watchReportId && readWatchReport(service.watchReportId);
   const review = report ? ` 监控复核 ${report.plan.label}。` : '';

@@ -5,7 +5,7 @@ import {
   createSuccessor, hasAllConfirmations, importConfirmation, importRetirement, readDispatch, stationConfirmation, stationDelivery,
 } from './dispatch-store.js';
 import { confirmDelivery, createDelivery, findDelivery } from './handover-store.js';
-import { readableNotices } from './notices.js';
+import { noticeFor, readableNotices } from './notices.js';
 import { isPrerelease, requireCanaryStations, saveStationReleaseScope, stationReleaseScope } from './canary-station-release.js';
 import {
   PREPARATIONS, acceptedPreparation, decidePreparation, matchesPreparation, preparationRecord,
@@ -51,23 +51,46 @@ let sheet;
 let preparation;
 let stationDecision;
 
+function selectedNotice() {
+  if (!release.value) return undefined;
+  const [version, buildId] = release.value.split('@@');
+  return noticeFor(version, buildId || undefined);
+}
+
+function noticeValue(notice) {
+  return `${notice.version}@@${notice.buildId}`;
+}
+
 function showReleases() {
   const selected = release.value;
   const notices = readableNotices();
-  release.replaceChildren(...notices.map(notice => new Option(notice.version, notice.version)));
-  if (notices.some(notice => notice.version === selected)) release.value = selected;
+  release.replaceChildren(...notices.map(notice => {
+    const duplicates = notices.filter(item => item.version === notice.version).length > 1;
+    const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+    return new Option(label, noticeValue(notice));
+  }));
+  if (notices.some(notice => noticeValue(notice) === selected)) release.value = selected;
   const selection = canaryRelease.value;
   const previews = notices.filter(notice => isPrerelease(notice.version));
-  canaryRelease.replaceChildren(...previews.map(notice => new Option(notice.version, notice.version)));
+  canaryRelease.replaceChildren(...previews.map(notice => {
+    const duplicates = previews.filter(item => item.version === notice.version).length > 1;
+    const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+    return new Option(label, noticeValue(notice));
+  }));
   if (previews.some(notice => notice.version === selection)) canaryRelease.value = selection;
   canarySave.disabled = !previews.length;
-  prepare.disabled = !isPrerelease(release.value);
+  prepare.disabled = !isPrerelease(selectedNotice()?.version);
 }
 
-release.addEventListener('change', () => { prepare.disabled = !isPrerelease(release.value); });
+release.addEventListener('change', () => { prepare.disabled = !isPrerelease(selectedNotice()?.version); });
+
+function canaryNotice() {
+  const [version, buildId] = (canaryRelease.value || '').split('@@');
+  return noticeFor(version, buildId || undefined);
+}
 
 function readCanarySites() {
-  const edition = readableNotices().find(notice => notice.version === canaryRelease.value);
+  const edition = canaryNotice();
   canarySites.value = stationReleaseScope(edition)?.sites.join('\n') ?? '';
   canaryResult.textContent = '';
 }
@@ -76,7 +99,7 @@ canaryRelease.addEventListener('change', readCanarySites);
 canaryForm.addEventListener('submit', event => {
   event.preventDefault();
   try {
-    const edition = readableNotices().find(notice => notice.version === canaryRelease.value);
+    const edition = canaryNotice();
     const scope = saveStationReleaseScope(edition, canarySites.value.split(/\r?\n/));
     canaryResult.textContent = `已允许 ${scope.sites.join('、')} 接收 ${edition.version} 试点交件。`;
   } catch (error) {
@@ -172,7 +195,7 @@ function showStation() {
 document.querySelector('#dispatch-create').addEventListener('submit', event => {
   event.preventDefault();
   try {
-    const notice = readableNotices().find(entry => entry.version === release.value);
+    const notice = selectedNotice();
     if (!notice) throw new Error('请先选择一份已经发布的读者简报。');
     const targetSites = sites.value.split(/\r?\n/);
     requireCanaryStations(notice, targetSites);
@@ -187,7 +210,7 @@ document.querySelector('#dispatch-create').addEventListener('submit', event => {
 
 prepare.addEventListener('click', () => {
   try {
-    const notice = readableNotices().find(entry => entry.version === release.value);
+    const notice = selectedNotice();
     if (!isPrerelease(notice?.version)) throw new Error('请选择已签发并发布的预发布简报。');
     const targetSites = [...new Set(sites.value.split(/\r?\n/).map(site => site.trim()).filter(Boolean))];
     if (targetSites.length !== 1) throw new Error('试点准备单只可发给一个站点。');
@@ -357,7 +380,7 @@ retirementInput.addEventListener('change', async () => {
 
 successor.addEventListener('click', () => {
   try {
-    const notice = readableNotices().find(entry => entry.version === release.value);
+    const notice = selectedNotice();
     if (!notice) throw new Error('请先选择一份已经发布的读者简报。');
     requireCanaryStations(notice, [successorSite.value]);
     const record = createSuccessor(summary.value, successorSite.value, createDelivery(notice, notice.markup));

@@ -1,5 +1,5 @@
 import { renderBulletin } from './bulletin.js';
-import { readableNotices } from './notices.js';
+import { noticeFor, noticesForVersion, readableNotices } from './notices.js';
 import { createDelivery, downloadDelivery } from './handover-store.js';
 import { CORRECTION_PREFIX, correctionPublication, readCorrection, submitCorrection } from './notice-corrections.js';
 import { ATTACHMENT_STORAGE, attachmentFor, openAttachment } from './reader-attachment.js';
@@ -7,6 +7,7 @@ import { createReaderArrival } from './reader-arrival.js';
 
 const version = document.querySelector('#reader-version');
 const requestedVersion = new URLSearchParams(location.search).get('version') ?? '';
+const requestedBuild = new URLSearchParams(location.search).get('build') ?? '';
 const noticeArticle = document.querySelector('#reader-notice');
 const status = document.querySelector('#reader-state');
 const download = document.querySelector('#download-handover');
@@ -94,8 +95,13 @@ function refreshAttachment(notice) {
   attachmentText.textContent = '';
 }
 
+function selectedNotice() {
+  if (!version.value) return undefined;
+  return noticeFor(version.value, requestedBuild || undefined) ?? noticesForVersion(version.value).at(-1);
+}
+
 function showNotice() {
-  const notice = readableNotices().find(entry => entry.version === version.value);
+  const notice = selectedNotice();
   displayedNotice = notice;
   arrival.refresh(notice);
   refreshAttachment(notice);
@@ -113,7 +119,11 @@ function showNotice() {
 function refresh() {
   const selected = version.value || requestedVersion;
   const notices = readableNotices();
-  version.replaceChildren(...notices.map(notice => new Option(notice.version, notice.version)));
+  version.replaceChildren(...notices.map(notice => {
+    const suffix = notices.filter(item => item.version === notice.version).length > 1
+      ? ` · ${notice.buildId.slice(0, 8)} · ${notice.publishedAt}` : '';
+    return new Option(notice.version + suffix, notice.version);
+  }));
   if (notices.some(notice => notice.version === selected)) version.value = selected;
   showNotice();
 }
@@ -211,7 +221,7 @@ window.addEventListener('storage', event => {
 });
 version.addEventListener('change', showNotice);
 download.addEventListener('click', () => {
-  const current = readableNotices().find(entry => entry.version === version.value);
+  const current = selectedNotice();
   if (current) downloadDelivery(createDelivery(current, noticeArticle.innerHTML));
 });
 refresh();

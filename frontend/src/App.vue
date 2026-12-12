@@ -18,6 +18,7 @@
           <a href="/release-readiness.html">读者服务就绪检查</a>
           <a href="/release-smoke.html">发布冒烟检查</a>
           <a href="/release-dispatch.html">批次交接</a>
+          <a href="/successor-handover.html">接班办理台</a>
         </nav>
       </header>
       <RouterView :key="$route.path" />

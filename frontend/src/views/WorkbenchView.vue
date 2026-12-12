@@ -114,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
   createEntry,
@@ -126,7 +126,7 @@ import {
   batchConfirm,
   batchRollback,
 } from '@/api/local-service'
-import { listRows } from '@/data/local-store'
+import { ensureDeferredSeed, listRows } from '@/data/local-store'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -147,12 +147,16 @@ const stats = computed(() => [
     value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
   },
 ])
-const statusSummary = computed(() =>
-  meta.statuses.map((status) => ({
+const statusSummary = computed(() => {
+  const statuses = [...meta.statuses]
+  for (const row of rows.value) {
+    if (!statuses.includes(String(row.status))) statuses.push(String(row.status))
+  }
+  return statuses.map((status) => ({
     status,
     count: rows.value.filter((row) => String(row.status) === status).length,
-  })),
-)
+  }))
+})
 const confirmedCount = computed(() => rows.value.filter(r => r.status === '已确认').length)
 const batchPending = computed(() => rows.value.filter(r => r.status === '待确认').length)
 
@@ -261,7 +265,7 @@ function exportJSON() {
 async function batchConfirmAll() {
   errorMessage.value = ''
   try {
-    const result = batchConfirm(meta.key)
+    const result = await batchConfirm(meta.key)
     errorMessage.value = result.errors.length ? `批量确认：成功${result.processed}条，失败${result.failed}条` : `批量确认完成：处理${result.processed}条`
     await reload()
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : '批量确认失败' }
@@ -270,7 +274,7 @@ async function batchConfirmAll() {
 async function batchRollbackAll() {
   errorMessage.value = ''
   try {
-    const result = batchRollback(meta.key)
+    const result = await batchRollback(meta.key)
     errorMessage.value = result.errors.length ? `批量撤回：成功${result.processed}条，失败${result.failed}条` : `批量撤回完成：处理${result.processed}条`
     await reload()
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : '批量撤回失败' }
@@ -322,5 +326,18 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+function refreshOnReturn() {
+  if (document.visibilityState === 'visible') void reload()
+}
+
+onMounted(() => {
+  void ensureDeferredSeed(meta.key).finally(() => reload())
+  window.addEventListener('storage', reload)
+  document.addEventListener('visibilitychange', refreshOnReturn)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('storage', reload)
+  document.removeEventListener('visibilitychange', refreshOnReturn)
+})
 </script>

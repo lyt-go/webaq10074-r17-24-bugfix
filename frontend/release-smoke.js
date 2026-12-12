@@ -1,6 +1,6 @@
 import { readDelivery } from './handover-store.js';
 import { downloadJSON } from './json-download.js';
-import { readableNotices } from './notices.js';
+import { noticeFor, readableNotices } from './notices.js';
 import {
   acceptReceipt, acceptedReceipts, confirmedProjects, createOrder, createReceipt, findOrder,
   observeMarkup, readOrder, readReceipt, samePublication, saveOrder,
@@ -14,8 +14,11 @@ function setChoices(select, emptyLabel, options) {
   if (options.some(option => option.value === previous)) select.value = previous;
 }
 
-function publicNotice(version) {
-  return readableNotices().find(notice => notice.version === version);
+function publicNotice(value) {
+  if (!value) return undefined;
+  if (value.buildId) return noticeFor(value.version, value.buildId);
+  const [version, buildId] = String(value).split('@@');
+  return noticeFor(version, buildId || undefined);
 }
 
 function atSameProject(project) {
@@ -48,9 +51,13 @@ function coordinator() {
   function refresh() {
     setChoices(projects, '选择已确认测试', confirmedProjects().map(project =>
       new Option(`${project.label} · ${project.target}`, String(project.id))));
-    setChoices(versions, '选择正式简报', readableNotices().map(notice => new Option(notice.version, notice.version)));
+    setChoices(versions, '选择正式简报', readableNotices().map(notice => {
+      const duplicates = readableNotices().filter(item => item.version === notice.version).length > 1;
+      const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+      return new Option(label, `${notice.version}@@${notice.buildId}`);
+    }));
     reader.hidden = !versions.value;
-    if (versions.value) reader.href = `./release-notice.html?${new URLSearchParams({ version: versions.value })}`;
+    if (versions.value) { const [version, buildId] = versions.value.split('@@'); reader.href = `./release-notice.html?${new URLSearchParams({ version, build: buildId })}`; }
     element('accepted').replaceChildren(...acceptedReceipts().map(record => {
       const line = document.createElement('li');
       line.textContent = `${record.project} · ${record.version} · ${record.publishedAt} · 实际读到：${record.observedText}`;
@@ -78,7 +85,7 @@ function coordinator() {
       throw new Error('回执与本机发出的检查单不符。');
     }
     if (!atSameProject(order.project)) throw new Error('原测试已变更，请重新发出检查。');
-    const notice = publicNotice(order.version);
+    const notice = publicNotice(order);
     if (!samePublication(notice, order)) throw new Error('正式简报已变更，请重新发出检查。');
     const expected = await observeMarkup(document.createElement('article'), notice.markup);
     if (receipt.observation.digest !== order.digest || expected.digest !== order.digest ||

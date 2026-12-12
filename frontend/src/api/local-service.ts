@@ -1,5 +1,5 @@
-import { MODULE_BY_KEY } from '@/data/modules'
-import { allRows, listRows, resetRows, saveRows } from '@/data/local-store'
+import { MODULE_BY_KEY, MODULE_KEYS, moduleMeta as readModuleMeta } from '@/data/modules'
+import { allRows, ensureSeed, listRows, resetRows, saveRows, withEntryLock } from '@/data/local-store'
 import type { ActionResult, EntryRow, ModuleMeta, OverviewResult, PageResult } from '@/data/types'
 import { domainFor } from '@/domain'
 
@@ -7,11 +7,7 @@ import { domainFor } from '@/domain'
 const NEGATIVE_ACTIONS = ['撤回', '撤销', '作废', '拒绝', '驳回', '停用', '忽略', '下线', '回滚']
 
 export function moduleMeta(key: string): ModuleMeta {
-  const meta = MODULE_BY_KEY.get(key)
-  if (!meta) {
-    throw new Error(`没有登记名为 ${key} 的业务模块`)
-  }
-  return meta
+  return readModuleMeta(key)
 }
 
 export function filterRows(rows: EntryRow[], filters: Record<string, string>): EntryRow[] {
@@ -29,58 +25,62 @@ export function listEntries(key: string, filters: Record<string, string> = {}): 
   return { items: matched, total: matched.length, page: 1, size: matched.length }
 }
 
-export function createEntry(key: string, values: Record<string, string>): ActionResult {
+export async function createEntry(key: string, values: Record<string, string>): Promise<ActionResult> {
   const meta = moduleMeta(key)
-  const missing = domainFor(key).validate(values)
+  const missing = (await domainFor(key)).validate(values)
   if (missing.length) {
     return { ok: false, message: `缺少必填字段：${missing.join('、')}` }
   }
-  const rows = listRows(key)
-  const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
-  const entry: EntryRow = {
-    id,
-    ...Object.fromEntries(meta.fields.map((field) => [field, values[field]?.trim() ?? ''])),
-    status: meta.statuses[0],
-    pending: true,
-    abnormal: false,
-  }
-  saveRows(key, [...rows, entry])
-  return { ok: true, message: `${meta.entity}已登记` }
+  return withEntryLock(() => {
+    const rows = listRows(key)
+    const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
+    const entry: EntryRow = {
+      id,
+      ...Object.fromEntries(meta.fields.map((field) => [field, values[field]?.trim() ?? ''])),
+      status: meta.statuses[0],
+      pending: true,
+      abnormal: false,
+    }
+    saveRows(key, [...rows, entry])
+    return { ok: true, message: `${meta.entity}已登记` }
+  })
 }
 
-export function runAction(key: string, id: number, action: string): ActionResult {
+export async function runAction(key: string, id: number, action: string): Promise<ActionResult> {
   const meta = moduleMeta(key)
-  const target = domainFor(key).actionTarget(action)
+  const target = (await domainFor(key)).actionTarget(action)
   if (!target) {
     return { ok: false, message: `${meta.entity}没有登记「${action}」这个动作` }
   }
-  const rows = listRows(key)
-  const index = rows.findIndex((row) => Number(row.id) === id)
-  if (index < 0) {
-    return { ok: false, message: `没有找到编号为 ${id} 的${meta.entity}` }
-  }
-  const hold = meta.hold
-  if (hold && action === hold.action) {
-    const link = rows[index][hold.match_field]
-    if (!link || listRows(hold.source).some(row => row[hold.match_field] === link && row.status === hold.source_status)) {
-      return { ok: false, message: hold.message }
+  return withEntryLock(() => {
+    const rows = listRows(key)
+    const index = rows.findIndex((row) => Number(row.id) === id)
+    if (index < 0) {
+      return { ok: false, message: `没有找到编号为 ${id} 的${meta.entity}` }
     }
-  }
-  const lastStatus = meta.statuses[meta.statuses.length - 1]
-  const updated: EntryRow = {
-    ...rows[index],
-    status: target,
-    pending: target !== lastStatus && target !== '已确认',
-    abnormal: NEGATIVE_ACTIONS.some((verb) => action.startsWith(verb)),
-  }
-  const next = [...rows]
-  next[index] = updated
-  saveRows(key, next)
-  return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
+    const hold = meta.hold
+    if (hold && action === hold.action) {
+      const link = rows[index][hold.match_field]
+      if (!link || listRows(hold.source).some(row => row[hold.match_field] === link && row.status === hold.source_status)) {
+        return { ok: false, message: hold.message }
+      }
+    }
+    const lastStatus = meta.statuses[meta.statuses.length - 1]
+    const updated: EntryRow = {
+      ...rows[index],
+      status: target,
+      pending: target !== lastStatus && target !== '已确认',
+      abnormal: NEGATIVE_ACTIONS.some((verb) => action.startsWith(verb)),
+    }
+    const next = [...rows]
+    next[index] = updated
+    saveRows(key, next)
+    return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
+  })
 }
 
-export function resetModule(key: string): PageResult {
-  resetRows(key)
+export async function resetModule(key: string): Promise<PageResult> {
+  await resetRows(key)
   return listEntries(key)
 }
 
@@ -100,7 +100,7 @@ export function exportEntries(
   for (const row of filterRows(listRows(key), filters)) {
     lines.push([row.id, ...meta.fields.map((field) => row[field] ?? ''), row.status].map(csvCell).join(','))
   }
-  return { filename: `${meta.key}.csv`, content: `\uFEFF${lines.join('\n')}` }
+  return { filename: `${meta.key}.csv`, content: `﻿${lines.join('\n')}` }
 }
 
 export function downloadEntries(key: string, filters: Record<string, string> = {}): void {
@@ -118,10 +118,11 @@ export function downloadEntries(key: string, filters: Record<string, string> = {
 
 export function loadOverview(): OverviewResult {
   const rows = allRows()
-  const modules = [...MODULE_BY_KEY.values()].map((meta) => {
-    const entries = rows[meta.key] ?? []
+  const modules = MODULE_KEYS.map((key) => {
+    const meta = MODULE_BY_KEY.get(key)
+    const entries = rows[key] ?? []
     return {
-      name: meta.name,
+      name: meta?.name ?? key,
       created: entries.length,
       pending: entries.filter((row) => row.pending).length,
       abnormal: entries.filter((row) => row.abnormal).length,
@@ -144,9 +145,8 @@ export function exportAllToJSON(): string {
 export function downloadAllJSON(): void {
   const content = exportAllToJSON()
   const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a'); a.href = url; a.download = 'release-verify-desk-export.json'
-  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url)
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'release-verify-desk-export.json'
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href)
 }
 
 export type ImportResult = { ok: boolean; message: string; imported: number; skipped: number }
@@ -157,7 +157,7 @@ export function importFromJSON(jsonString: string, overwrite = false): ImportRes
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, message: '格式异常', imported: 0, skipped: 0 }
   const data = parsed as Record<string, unknown[]>; let imported = 0; let skipped = 0
   for (const [key, entries] of Object.entries(data)) {
-    if (!MODULE_BY_KEY.has(key)) { skipped += (entries as unknown[]).length; continue }
+    if (!MODULE_KEYS.includes(key)) { skipped += (entries as unknown[]).length; continue }
     if (!Array.isArray(entries)) { skipped++; continue }
     const existing = overwrite ? [] : listRows(key); const valid: EntryRow[] = []
     for (const entry of entries) { if (entry && typeof entry === 'object' && 'id' in entry) { valid.push(entry as EntryRow); imported++ } else skipped++ }
@@ -167,15 +167,15 @@ export function importFromJSON(jsonString: string, overwrite = false): ImportRes
 }
 
 // ===== 批量操作 =====
-export function batchConfirm(key: string): { processed: number; failed: number; errors: string[] } {
+export async function batchConfirm(key: string): Promise<{ processed: number; failed: number; errors: string[] }> {
   const rows = listRows(key).filter(r => r.status === '待确认'); let p = 0, f = 0; const errors: string[] = []
-  for (const row of rows) { const r = runAction(key, Number(row.id), '提交确认'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
+  for (const row of rows) { const r = await runAction(key, Number(row.id), '提交确认'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
   return { processed: p, failed: f, errors }
 }
 
-export function batchRollback(key: string): { processed: number; failed: number; errors: string[] } {
+export async function batchRollback(key: string): Promise<{ processed: number; failed: number; errors: string[] }> {
   const rows = listRows(key).filter(r => r.status === '已确认'); let p = 0, f = 0; const errors: string[] = []
-  for (const row of rows) { const r = runAction(key, Number(row.id), '撤回记录'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
+  for (const row of rows) { const r = await runAction(key, Number(row.id), '撤回记录'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
   return { processed: p, failed: f, errors }
 }
 
@@ -196,10 +196,11 @@ export type CrossModuleReport = {
 export function generateCrossModuleReport(): CrossModuleReport {
   const rows = allRows(); const ms: CrossModuleReport['moduleStats'] = []
   let te = 0, tc = 0, tp = 0, ta = 0
-  for (const [, meta] of MODULE_BY_KEY) {
-    const e = rows[meta.key] ?? []; const c = e.filter(r => r.status === '已确认').length
+  for (const key of MODULE_KEYS) {
+    const meta = MODULE_BY_KEY.get(key)
+    const e = rows[key] ?? []; const c = e.filter(r => r.status === '已确认').length
     te += e.length; tc += c; tp += e.filter(r => r.pending).length; ta += e.filter(r => r.abnormal).length
-    ms.push({ key: meta.key, name: meta.name, total: e.length, confirmed: c, pending: e.filter(r => r.pending).length, abnormal: e.filter(r => r.abnormal).length })
+    ms.push({ key, name: meta?.name ?? key, total: e.length, confirmed: c, pending: e.filter(r => r.pending).length, abnormal: e.filter(r => r.abnormal).length })
   }
   const ar = te > 0 ? ta / te : 0; const cr = te > 0 ? tc / te : 0
   let oh = '良好'; if (ar > 0.2) oh = '严重异常'; else if (ar > 0.1 || cr < 0.5) oh = '需关注'; else if (cr < 0.8) oh = '一般'
@@ -207,8 +208,8 @@ export function generateCrossModuleReport(): CrossModuleReport {
 }
 
 // ===== 跨模块安全关联操作：发布版本关联 =====
-export function confirmReleaseAndCheckLinks(releaseId: number): ActionResult {
-  const r = runAction('release', releaseId, '登记发布'); if (!r.ok) return r
+export async function confirmReleaseAndCheckLinks(releaseId: number): Promise<ActionResult> {
+  const r = await runAction('release', releaseId, '登记发布'); if (!r.ok) return r
   const releaseRows = listRows('release'); const rel = releaseRows.find(dr => Number(dr.id) === releaseId)
   if (!rel) return { ok: true, message: '发布记录已确认' }
   const version = String(rel['发布版本'] ?? '')
@@ -219,8 +220,8 @@ export function confirmReleaseAndCheckLinks(releaseId: number): ActionResult {
 
 // ===== 全局清空（危险操作，慎用）=====
 export function clearAllData(): ActionResult {
-  for (const [key] of MODULE_BY_KEY) { saveRows(key, []) }
-  return { ok: true, message: `所有${MODULE_BY_KEY.size}个模块数据已清空` }
+  for (const key of MODULE_KEYS) { saveRows(key, []) }
+  return { ok: true, message: `所有${MODULE_KEYS.length}个模块数据已清空` }
 }
 
 // ===== 跨模块数据校验：检查重复资源路径 =====
@@ -244,3 +245,5 @@ export function findDuplicatePathsAcrossModules(): { module: string; paths: stri
   }
   return results
 }
+
+export { ensureSeed }

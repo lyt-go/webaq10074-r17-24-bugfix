@@ -7,7 +7,7 @@ export const MODULES: ModuleMeta[] = [
     name: "发布列表",
     entity: "发布列表",
     desc: "编辑核对发布版本与发布时刻后执行登记发布。",
-    fields: ["发布版本", "资源清单", "发布时刻", "稿件标识", "经手编辑", "登记日期", "备注"],
+    fields: ["发布版本", "资源清单", "发布时刻", "稿件标识", "经手编辑", "登记日期", "签发状态", "签发时刻", "备注"],
     statuses: ["草稿", "待确认", "已确认", "已撤回"],
     actions: ["登记发布", "提交确认", "撤回记录"],
     hold: null,
@@ -223,6 +223,8 @@ export const MODULES: ModuleMeta[] = [
 export const MODULE_BY_KEY: Map<string, ModuleMeta> = new Map(
   MODULES.map((item) => [item.key, item]),
 )
+
+export const MODULE_KEYS: string[] = MODULES.map((item) => item.key)
 
 export function moduleMeta(key: string): ModuleMeta {
   const meta = MODULE_BY_KEY.get(key)

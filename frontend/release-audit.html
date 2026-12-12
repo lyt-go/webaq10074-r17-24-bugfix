@@ -29,6 +29,7 @@
         <output id="comparison-recheck-result" role="status"></output>
         <div id="comparison-preview"></div>
       </details>
+      <label>本次签发的原发布登记 <select id="audit-registration"></select></label>
       <button id="approve" disabled>签发公开验收回执</button>
       <button id="download-receipt" disabled>下载公开回执</button>
       <output id="receipt-result" role="status"></output>
@@ -46,6 +47,14 @@
       <output id="frame-result" role="status"></output>
       <button id="download-maintenance-review" type="button" disabled>下载内部维护复查单</button>
       <a href="./maintenance-review.html">打开维护复查办理台</a>
+    </section>
+    <section>
+      <h2>接班材料接收</h2>
+      <p>选入接班设备带来的原公开回执或原发布登记材料。只登记不表示已经接收：需在同一窗口重新选入同一份材料完成补核。</p>
+      <label>接班材料 <input id="successor-material" type="file" accept=".json,application/json"></label>
+      <output id="successor-result" role="status"></output>
+      <div id="successor-actions"></div>
+      <a href="./successor-handover.html">打开接班办理台</a>
     </section>
   </main>
   <script type="module" src="./release-audit.js"></script>

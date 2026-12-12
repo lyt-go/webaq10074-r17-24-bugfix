@@ -1,45 +1,45 @@
-import * as release from './release'
-import * as source from './source'
-import * as integrity from './integrity'
-import * as cdn from './cdn'
-import * as public_path from './public_path'
-import * as fallback from './fallback'
-import * as preload from './preload'
-import * as header from './header'
-import * as compression from './compression'
-import * as redirects from './redirects'
-import * as robot from './robot'
-import * as sitemap from './sitemap'
-import * as monitoring from './monitoring'
-import * as rollback2 from './rollback2'
-import * as canary from './canary'
-import * as version from './version'
-import * as test2 from './test2'
-import * as handover2 from './handover2'
+// 按模块动态加载领域规则。工作台只在打开具体模块时才取该模块的校验与动作定义，
+// 发布列表等列表操作不再附带其他模块（如可用性监控）的脚本正文。
+const LOADERS = {
+  release: () => import('./release'),
+  source: () => import('./source'),
+  integrity: () => import('./integrity'),
+  cdn: () => import('./cdn'),
+  public_path: () => import('./public_path'),
+  fallback: () => import('./fallback'),
+  preload: () => import('./preload'),
+  header: () => import('./header'),
+  compression: () => import('./compression'),
+  redirects: () => import('./redirects'),
+  robot: () => import('./robot'),
+  sitemap: () => import('./sitemap'),
+  monitoring: () => import('./monitoring'),
+  rollback2: () => import('./rollback2'),
+  canary: () => import('./canary'),
+  version: () => import('./version'),
+  test2: () => import('./test2'),
+  handover2: () => import('./handover2'),
+} as const
 
-const DOMAINS = {
-  release,
-  source,
-  integrity,
-  cdn,
-  public_path,
-  fallback,
-  preload,
-  header,
-  compression,
-  redirects,
-  robot,
-  sitemap,
-  monitoring,
-  rollback2,
-  canary,
-  version,
-  test2,
-  handover2,
+export type DomainKey = keyof typeof LOADERS
+
+type DomainModule = {
+  validate(values: Record<string, string>): string[]
+  actionTarget(action: string): string | undefined
 }
 
-export function domainFor(key: string) {
-  const domain = DOMAINS[key as keyof typeof DOMAINS]
-  if (!domain) throw new Error(`没有登记名为 ${key} 的本地领域模块`)
+const cache = new Map<string, DomainModule>()
+
+export async function domainFor(key: string): Promise<DomainModule> {
+  const loader = LOADERS[key as DomainKey]
+  if (!loader) throw new Error(`没有登记名为 ${key} 的本地领域模块`)
+  const cached = cache.get(key)
+  if (cached) return cached
+  const module = await loader()
+  if (typeof module.validate !== 'function' || typeof module.actionTarget !== 'function') {
+    throw new Error(`模块 ${key} 缺少可用的领域规则`)
+  }
+  const domain = { validate: module.validate, actionTarget: module.actionTarget }
+  cache.set(key, domain)
   return domain
 }

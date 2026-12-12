@@ -3,8 +3,8 @@ import { renderBulletin } from './bulletin.js';
 import { createDispatch, dispatchSheet, readDispatch } from './dispatch-store.js';
 import { createDelivery } from './handover-store.js';
 import { downloadJSON } from './json-download.js';
-import { readableNotices } from './notices.js';
-import { readRecords, readReceipts } from './release-evidence.js';
+import { noticeFor, readableNotices } from './notices.js';
+import { readRecords, receiptFor } from './release-evidence.js';
 
 const OFFICE = 'release-verify-desk:dispatch-planning';
 const STATION = 'release-verify-desk:dispatch-planning-acknowledgements';
@@ -57,10 +57,21 @@ function currentRecord() {
   return preparedRecords().find(record => record.sheet.id === selected.value);
 }
 
+function selectedPreparationNotice() {
+  if (!release.value) return undefined;
+  const [version, buildId] = release.value.split('@@');
+  return noticeFor(version, buildId || undefined);
+}
+
 function updateOffice(active = selected.value) {
   const currentVersion = release.value;
-  release.replaceChildren(...readableNotices().filter(notice => !isPrerelease(notice.version))
-    .map(notice => new Option(notice.version, notice.version)));
+  const notices = readableNotices();
+  release.replaceChildren(...notices.filter(notice => !isPrerelease(notice.version))
+    .map(notice => {
+      const duplicates = notices.filter(item => item.version === notice.version).length > 1;
+      const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+      return new Option(label, `${notice.version}@@${notice.buildId}`);
+    }));
   if (Array.from(release.options).some(option => option.value === currentVersion)) release.value = currentVersion;
   const records = preparedRecords();
   selected.replaceChildren(...records.map(({ sheet }) =>
@@ -85,7 +96,7 @@ function sendPreparation(sheet) {
 compose.addEventListener('submit', async event => {
   event.preventDefault();
   try {
-    const notice = readableNotices().find(item => item.version === release.value);
+    const notice = selectedPreparationNotice();
     if (!notice || isPrerelease(notice.version)) throw new Error('请选择已正式发布的简报。试点请用现有放行入口。');
     const sheet = { type: TYPE, formatVersion: 1, id: crypto.randomUUID(), sentAt: new Date().toISOString(),
       delivery: createDelivery(notice, notice.markup), sites: validSites(sites.value) };
@@ -193,7 +204,7 @@ confirm.addEventListener('click', async () => {
   const site = station.value;
   if (!preparation?.sites.includes(site)) return;
   const acknowledge = () => {
-    if (readReceipts()[preparation.delivery.version]?.buildId !== preparation.delivery.buildId) {
+    if (!receiptFor(preparation.delivery.version, preparation.delivery.buildId)) {
       throw new Error('请先在本站验收同一构建的实际公开目录。');
     }
     const records = readRecords(STATION);

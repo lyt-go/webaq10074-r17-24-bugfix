@@ -33,6 +33,7 @@ export default defineConfig({
         releaseSmoke: 'release-smoke.html',
         routeReadiness: 'route-readiness.html',
         handover: 'release-handover.html',
+        successorHandover: 'successor-handover.html',
         site: 'site-notice.html',
         siteArrivals: 'site-arrivals.html',
         receipt: 'site-receipt.html',

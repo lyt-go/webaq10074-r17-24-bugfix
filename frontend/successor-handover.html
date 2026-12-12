@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>接班办理台</title>
+  <link rel="stylesheet" href="./release-pages.css">
+</head>
+<body>
+  <nav><a href="/">返回工作台</a><a href="./release-audit.html">发布包验收</a><a href="./release-handover.html">站点接班</a><a href="./desk.html">现场简报编辑台</a><a href="./release-notice.html">读者简报</a></nav>
+  <main>
+    <h1>接班办理台</h1>
+    <section>
+      <h2>按版本查发布</h2>
+      <label>发布版本 <input id="lookup-version" maxlength="40" placeholder="3.3.0"></label>
+      <button id="lookup-run" type="button">查找同名登记与签发状态</button>
+      <output id="lookup-result" role="status"></output>
+      <ul id="lookup-registrations" aria-label="同名发布登记"></ul>
+      <ul id="lookup-receipts" aria-label="独立公开回执"></ul>
+    </section>
+    <section>
+      <h2>接收待办与补核</h2>
+      <p>第一个窗口只登记、未确认接收时，第二个窗口在此能查到这笔待办。补核必须凭原接班人交接材料完成。</p>
+      <label>原发布登记材料（交接时带走） <input id="registration-material" type="file" accept=".json,application/json"></label>
+      <button id="registration-import" type="button" disabled>登记到本机发布列表</button>
+      <output id="registration-result" role="status"></output>
+      <label>原接班材料 <input id="todo-material" type="file" accept=".json,application/json"></label>
+      <button id="todo-complete" type="button" disabled>凭原材料补核</button>
+      <output id="todo-result" role="status"></output>
+      <ul id="todo-list" aria-label="待补核待办"></ul>
+    </section>
+    <section>
+      <h2>续办当前发布</h2>
+      <label>选择原发布登记 <select id="continue-registration"></select></label>
+      <output id="continue-status" role="status"></output>
+      <p>已签发的发布回查原签发时刻；未签发的发布需用实际相符的公开目录完成第一次签发。</p>
+      <a id="continue-audit" href="./release-audit.html">到发布包验收核对公开目录并签发</a>
+      <button id="continue-complete" type="button" disabled>登记本次续办结果</button>
+      <output id="continue-result" role="status"></output>
+    </section>
+    <section>
+      <h2>两站原回执与正式交件</h2>
+      <button id="receipts-download" type="button">下载两份实际原回执</button>
+      <output id="receipts-result" role="status"></output>
+      <a href="./release-handover.html">到站点接班台核对正式交件并领取</a>
+    </section>
+  </main>
+  <script type="module" src="./successor-handover.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import { renderBulletin } from './bulletin.js';
 import { NOTICE_STORAGE_KEY, publishNotice, readableNotices, withdrawNotice } from './notices.js';
-import { readReceipts } from './release-evidence.js';
+import { allReceipts, receiptFor } from './release-evidence.js';
 import {
   CORRECTION_PREFIX, completeCorrection, corrections, readCorrection, reviewCorrectionAgainstCurrent, sameNotice,
 } from './notice-corrections.js';
@@ -36,14 +36,32 @@ document.querySelector('#save').addEventListener('click', () => {
   renderBulletin(article, draft.value);
 });
 
+function receiptKey(receipt) {
+  return `${receipt.version}@@${receipt.buildId}`;
+}
+
+function selectedReceipt() {
+  if (!version.value) return undefined;
+  const [receiptVersion, buildId] = version.value.split('@@');
+  return receiptFor(receiptVersion, buildId);
+}
+
 function loadVersions() {
   const current = version.value;
-  const options = Object.keys(readReceipts()).map(key => new Option(key, key));
-  version.replaceChildren(...options);
-  if (options.some(option => option.value === current)) version.value = current;
-  publish.disabled = options.length === 0;
-  withdraw.disabled = options.length === 0;
-  if (!options.length) result.textContent = '请先在发布包验收签发公开回执。';
+  const receipts = allReceipts();
+  version.replaceChildren(...receipts.map(receipt => new Option(
+    `${receipt.version} · ${receipt.buildId.slice(0, 8)} · ${receipt.issuedAt}`, receiptKey(receipt))));
+  if (receipts.some(receipt => receiptKey(receipt) === current)) version.value = current;
+  publish.disabled = receipts.length === 0;
+  withdraw.disabled = receipts.length === 0;
+  if (!receipts.length) result.textContent = '请先在发布包验收签发公开回执。';
+}
+
+function currentNotice() {
+  const receipt = selectedReceipt();
+  if (!receipt) return undefined;
+  return readableNotices().find(notice => notice.version === receipt.version
+    && notice.buildId === receipt.buildId);
 }
 
 function showCorrection() {
@@ -51,7 +69,7 @@ function showCorrection() {
   correctionDetail.textContent = correction
     ? `${correction.source.version} 于 ${correction.source.publishedAt} 发布：${correction.message}`
     : '';
-  const current = readableNotices().find(notice => notice.version === version.value);
+  const current = currentNotice();
   const recheck = correction && !correction.resolved && current
     && correction.source.version === current.version && !sameNotice(correction.source, current);
   recheckEdition = recheck ? current : undefined;
@@ -108,7 +126,7 @@ publish.addEventListener('click', () => {
   const selectedCorrection = correctionChoice.value;
   const correction = selectedCorrection ? readCorrection(selectedCorrection) : undefined;
   if (selectedCorrection) {
-    const current = readableNotices().find(notice => notice.version === version.value);
+    const current = currentNotice();
     if (!correction || correction.resolved ||
         (!sameNotice(current, correction.source) && !sameNotice(current, correction.reviewedAgainst))) {
       result.textContent = '这条勘误与当前正式稿不一致，请核对后重新选择。';
@@ -120,7 +138,12 @@ publish.addEventListener('click', () => {
     }
   }
 
-  const notice = publishNotice(version.value, article.innerHTML);
+  const receipt = selectedReceipt();
+  if (!receipt) {
+    result.textContent = '当前版本的公开回执已失效。';
+    return;
+  }
+  const notice = publishNotice(receipt.version, article.innerHTML, receipt.buildId);
   if (!notice) {
     result.textContent = '当前版本的公开回执已失效。';
     return;
@@ -135,7 +158,9 @@ publish.addEventListener('click', () => {
 });
 
 withdraw.addEventListener('click', () => {
-  result.textContent = withdrawNotice(version.value) ? `${version.value} 读者简报已撤回。` : '该版本尚无读者简报。';
+  const receipt = selectedReceipt();
+  const withdrawn = receipt && withdrawNotice(receipt.version, receipt.buildId);
+  result.textContent = withdrawn ? `${receipt.version} 这份构建的读者简报已撤回。` : '该构建尚无读者简报。';
   showCorrection();
 });
 
@@ -146,7 +171,7 @@ for (const [key, item] of Object.entries(ATTACHMENTS)) {
 attachmentFallback.value = 'accessible';
 attachmentForm.addEventListener('submit', event => {
   event.preventDefault();
-  const notice = readableNotices().find(entry => entry.version === version.value);
+  const notice = currentNotice();
   if (!notice) {
     attachmentStatus.textContent = '请先正式发布所选版本。';
     return;

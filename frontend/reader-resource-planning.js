@@ -1,5 +1,5 @@
 import { readReleaseDirectory } from './release-package.js';
-import { readableNotices } from './notices.js';
+import { noticeFor, readableNotices } from './notices.js';
 import { downloadJSON } from './json-download.js';
 import { PLAN_ATTACHMENTS, activateResourcePlan, createResourcePlan, readResourcePlan, resourcePlanFor, resourcePlanPath } from './reader-resource-plan-store.js';
 
@@ -18,9 +18,20 @@ let verified;
 let directoryAttempt = 0;
 let confirmed;
 
+function selectedNotice() {
+  if (!release.value) return undefined;
+  const [version, buildId] = release.value.split('@@');
+  return noticeFor(version, buildId || undefined);
+}
+
 function refreshReleases() {
   const current = release.value;
-  release.replaceChildren(...readableNotices().map(notice => new Option(notice.version, notice.version)));
+  const notices = readableNotices();
+  release.replaceChildren(...notices.map(notice => {
+    const duplicates = notices.filter(item => item.version === notice.version).length > 1;
+    const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+    return new Option(label, `${notice.version}@@${notice.buildId}`);
+  }));
   if (Array.from(release.options).some(option => option.value === current)) release.value = current;
   create.disabled = !verified || !release.value;
 }
@@ -73,7 +84,7 @@ directory.addEventListener('change', async () => {
 
 element('plan-create').addEventListener('submit', event => {
   event.preventDefault();
-  const notice = readableNotices().find(item => item.version === release.value);
+  const notice = selectedNotice();
   if (!notice || !verified) return;
   const status = element('create-status');
   try {

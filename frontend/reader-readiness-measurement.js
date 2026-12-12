@@ -35,6 +35,7 @@ function inspectReader(frame, readerUrl, notice) {
 export function measureReader(preview, notice) {
   const readerUrl = new URL('./release-notice.html', location.href);
   readerUrl.searchParams.set('version', notice.version);
+  if (notice.buildId) readerUrl.searchParams.set('build', notice.buildId);
   const frame = document.createElement('iframe');
   frame.title = '实际读者页检查';
   frame.width = '100%';

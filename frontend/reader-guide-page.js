@@ -1,5 +1,5 @@
 import { downloadJSON } from './json-download.js';
-import { readableNotices } from './notices.js';
+import { noticeFor, readableNotices } from './notices.js';
 import { openAttachment } from './reader-attachment.js';
 import { guideMatchesNotice, GUIDE_TOPICS, guidesForSite, guideTitle, importGuideCatalog,
   readGuideCatalog, registerGuide } from './reader-guides.js';
@@ -46,7 +46,8 @@ function refreshChoices() {
 }
 
 function selectedNotice() {
-  return readableNotices().find(notice => notice.version === el('version').value);
+  const [version, buildId] = (el('version').value || '').split('@@');
+  return noticeFor(version, buildId || undefined);
 }
 
 function exportableGuides() {
@@ -60,7 +61,12 @@ function refreshExport() {
 }
 
 if (edit) {
-  el('version').replaceChildren(...readableNotices().map(notice => new Option(notice.version, notice.version)));
+  const notices = readableNotices();
+  el('version').replaceChildren(...notices.map(notice => {
+    const duplicates = notices.filter(item => item.version === notice.version).length > 1;
+    const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+    return new Option(label, `${notice.version}@@${notice.buildId}`);
+  }));
   el('version').addEventListener('change', refreshExport);
   el('site').addEventListener('input', refreshExport);
   el('register').addEventListener('submit', event => {

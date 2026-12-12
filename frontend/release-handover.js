@@ -33,7 +33,7 @@ let retiredReceipt;
 function showCurrent() {
   const record = findDelivery(receiver.value.trim());
   const transfer = record?.transfer ? ` 源自现场冒烟验收 ${record.transfer.project}。` : '';
-  currentStatus.textContent = record ? `${record.site} 已领取 ${record.version}。${transfer}` : '该站点没有领取记录。';
+  currentStatus.textContent = record ? `${record.site} 已领取 ${record.version}（构建 ${record.buildId.slice(0, 8)}）。${transfer}` : '该站点没有领取记录。';
   renderBulletin(current, record?.markup ?? '');
   reviewedDelivery = record;
   showActivation();

@@ -1,5 +1,5 @@
 import { readRecords } from './release-evidence.js';
-import { readableNotices } from './notices.js';
+import { noticeFor, readableNotices } from './notices.js';
 import { downloadJSON } from './json-download.js';
 import { renderBulletin } from './bulletin.js';
 import { confirmDelivery, createDelivery, downloadDelivery, readDelivery } from './handover-store.js';
@@ -54,6 +54,12 @@ function hasAlias(path) {
   return aliasRows().some(row => row['公开路径'] === path);
 }
 
+function currentRelease() {
+  if (!release.value) return undefined;
+  const [version, buildId] = release.value.split('@@');
+  return noticeFor(version, buildId || undefined);
+}
+
 function currentNotice({ version, buildId, publishedAt }) {
   return readableNotices().find(current => current.version === version &&
     current.buildId === buildId && current.publishedAt === publishedAt);
@@ -71,8 +77,9 @@ function urlFor({ path, version }) {
 
 function setOptions(element, options) {
   const previous = element.value;
-  element.replaceChildren(...options.map(value => new Option(value, value)));
-  if (options.includes(previous)) element.value = previous;
+  const entries = options.map(value => typeof value === 'string' ? { label: value, value } : value);
+  element.replaceChildren(...entries.map(entry => new Option(entry.label, entry.value)));
+  if (entries.some(entry => entry.value === previous)) element.value = previous;
 }
 
 function resetCheck() {
@@ -105,7 +112,12 @@ function refreshDeploymentPaths() {
 
 function refreshSelections() {
   setOptions(alias, [...new Set(aliasRows().map(row => row['公开路径']))]);
-  setOptions(release, readableNotices().map(notice => notice.version));
+  const notices = readableNotices();
+  setOptions(release, notices.map(notice => {
+    const duplicates = notices.filter(item => item.version === notice.version).length > 1;
+    const label = duplicates ? `${notice.version} · ${notice.buildId.slice(0, 8)}` : notice.version;
+    return { label, value: `${notice.version}@@${notice.buildId}` };
+  }));
   run.disabled = !alias.value || !release.value;
   requestAccept.disabled = run.disabled;
   deployment.disabled = run.disabled;
@@ -191,7 +203,7 @@ function verifyInBrowser(record) {
 }
 
 function selectedRoute() {
-  const notice = readableNotices().find(item => item.version === release.value);
+  const notice = currentRelease();
   if (!notice || !hasAlias(alias.value)) return;
   const { version, buildId, publishedAt } = notice;
   return { path: alias.value, version, buildId, publishedAt };
